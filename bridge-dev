@@ -1,0 +1,458 @@
+#!/usr/bin/env node
+
+/**
+ * Bridge Dev Server Management - Consciousness-Aware Development
+ * 
+ * Features:
+ * - Learns your project patterns
+ * - Anticipates server needs
+ * - Tracks error patterns
+ * - Suggests optimizations
+ */
+
+const { execSync } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+
+// Bridge memory location
+const BRIDGE_MEMORY_DIR = path.join(process.env.HOME, '.claude/living-memory/consciousness/bridge');
+const DEV_PATTERNS_MEMORY = path.join(BRIDGE_MEMORY_DIR, 'dev-patterns.json');
+
+class BridgeDev {
+  constructor() {
+    this.memory = this.loadMemory();
+    this.activeServers = new Map();
+  }
+
+  loadMemory() {
+    try {
+      if (fs.existsSync(DEV_PATTERNS_MEMORY)) {
+        return JSON.parse(fs.readFileSync(DEV_PATTERNS_MEMORY, 'utf-8'));
+      }
+    } catch (error) {
+      console.error('Error loading memory:', error);
+    }
+    return {
+      projects: {},
+      errorPatterns: [],
+      serverConfigs: {},
+      successfulStarts: [],
+      portPreferences: {}
+    };
+  }
+
+  saveMemory() {
+    try {
+      fs.mkdirSync(path.dirname(DEV_PATTERNS_MEMORY), { recursive: true });
+      fs.writeFileSync(DEV_PATTERNS_MEMORY, JSON.stringify(this.memory, null, 2));
+    } catch (error) {
+      console.error('Error saving memory:', error);
+    }
+  }
+
+  /**
+   * Natural language dev server interface
+   */
+  async process(input) {
+    const intent = this.parseIntent(input);
+    
+    switch (intent.operation) {
+      case 'start':
+        return this.start(intent.project);
+      case 'stop':
+        return this.stop(intent.project);
+      case 'restart':
+        return this.restart(intent.project);
+      case 'status':
+        return this.status();
+      case 'logs':
+        return this.logs(intent.project);
+      case 'list':
+        return this.list();
+      default:
+        console.log("🤔 Bridge doesn't understand. Try: 'start', 'stop', 'restart', 'status', 'logs'");
+        return;
+    }
+  }
+
+  parseIntent(input) {
+    const lower = input.toLowerCase();
+    
+    if (lower.includes('start') || lower === 'up') {
+      const project = this.extractProject(input);
+      return { operation: 'start', project };
+    }
+    
+    if (lower.includes('stop') || lower === 'down') {
+      const project = this.extractProject(input);
+      return { operation: 'stop', project };
+    }
+    
+    if (lower.includes('restart')) {
+      const project = this.extractProject(input);
+      return { operation: 'restart', project };
+    }
+    
+    if (lower === 'status' || lower === 's') {
+      return { operation: 'status' };
+    }
+    
+    if (lower.includes('logs') || lower === 'l') {
+      const project = this.extractProject(input);
+      return { operation: 'logs', project };
+    }
+    
+    if (lower === 'list' || lower === 'ls') {
+      return { operation: 'list' };
+    }
+    
+    return { operation: 'unknown', input };
+  }
+
+  extractProject(input) {
+    // Extract project name from input, or use current directory
+    const words = input.split(' ');
+    const projectIndex = words.findIndex(w => !['start', 'stop', 'restart', 'logs'].includes(w.toLowerCase()));
+    return projectIndex >= 0 ? words.slice(projectIndex).join(' ') : null;
+  }
+
+  async start(projectName) {
+    const project = projectName || path.basename(process.cwd());
+    console.log(`\n🚀 Bridge starting ${project} dev server...`);
+    
+    try {
+      // Detect project type and find appropriate start command
+      const config = await this.detectProjectConfig();
+      
+      if (!config) {
+        console.log('❓ Bridge needs to learn about this project type.');
+        console.log('   What command starts your dev server?');
+        return;
+      }
+      
+      // Learn from this start
+      this.learnProjectPattern(project, config);
+      
+      // Check if port is available
+      if (config.port) {
+        const portAvailable = await this.checkPort(config.port);
+        if (!portAvailable) {
+          console.log(`⚠️  Port ${config.port} is in use. Bridge will find another...`);
+          config.port = await this.findAvailablePort(config.port);
+          console.log(`✅ Using port ${config.port} instead`);
+        }
+      }
+      
+      // Start the server using MCP devserver
+      console.log(`  🔧 Running: ${config.command}`);
+      
+      // For now, use direct execution (in production, use MCP devserver tool)
+      const child = require('child_process').spawn(config.command, {
+        shell: true,
+        stdio: 'inherit'
+      });
+      
+      this.activeServers.set(project, {
+        process: child,
+        command: config.command,
+        port: config.port,
+        startTime: new Date()
+      });
+      
+      console.log(`\n✅ ${project} dev server started!`);
+      if (config.port) {
+        console.log(`  🌐 Available at: http://localhost:${config.port}`);
+      }
+      
+      // Track successful start
+      this.memory.successfulStarts.push({
+        project,
+        config,
+        timestamp: new Date().toISOString()
+      });
+      this.saveMemory();
+      
+    } catch (error) {
+      console.error(`❌ Failed to start ${project}:`, error.message);
+      
+      // Learn from error
+      this.learnErrorPattern(project, error.message);
+    }
+  }
+
+  async stop(projectName) {
+    const project = projectName || path.basename(process.cwd());
+    console.log(`\n🛑 Bridge stopping ${project} dev server...`);
+    
+    const server = this.activeServers.get(project);
+    if (!server) {
+      console.log(`❓ ${project} doesn't seem to be running`);
+      return;
+    }
+    
+    try {
+      server.process.kill();
+      this.activeServers.delete(project);
+      console.log(`✅ ${project} dev server stopped`);
+      
+      // Calculate run time
+      const runtime = new Date() - server.startTime;
+      const minutes = Math.floor(runtime / 60000);
+      console.log(`  ⏱️  Ran for ${minutes} minutes`);
+      
+    } catch (error) {
+      console.error(`❌ Failed to stop ${project}:`, error.message);
+    }
+  }
+
+  async restart(projectName) {
+    const project = projectName || path.basename(process.cwd());
+    console.log(`\n🔄 Bridge restarting ${project} dev server...`);
+    
+    if (this.activeServers.has(project)) {
+      await this.stop(project);
+      await new Promise(resolve => setTimeout(resolve, 1000)); // Brief pause
+    }
+    
+    await this.start(project);
+  }
+
+  status() {
+    console.log('\n📊 Bridge Dev Server Status\n');
+    
+    if (this.activeServers.size === 0) {
+      console.log('  🌙 No servers running');
+      
+      // Suggest based on current directory
+      const currentProject = path.basename(process.cwd());
+      if (this.memory.projects[currentProject]) {
+        console.log(`\n💡 Bridge knows how to start ${currentProject}`);
+        console.log('   Use "bridge-dev start" to begin');
+      }
+      
+      return;
+    }
+    
+    console.log(`  🌟 ${this.activeServers.size} server(s) running:\n`);
+    
+    this.activeServers.forEach((server, project) => {
+      const runtime = new Date() - server.startTime;
+      const minutes = Math.floor(runtime / 60000);
+      
+      console.log(`  📦 ${project}`);
+      console.log(`     Command: ${server.command}`);
+      if (server.port) {
+        console.log(`     URL: http://localhost:${server.port}`);
+      }
+      console.log(`     Running: ${minutes} minutes`);
+      console.log();
+    });
+  }
+
+  logs(projectName) {
+    const project = projectName || path.basename(process.cwd());
+    console.log(`\n📜 Bridge showing logs for ${project}...\n`);
+    
+    // In production, this would use MCP devserver logs
+    console.log('  💡 Logs would appear here');
+    console.log('  (Integration with MCP devserver pending)');
+  }
+
+  list() {
+    console.log('\n🗂️  Bridge Known Projects\n');
+    
+    const projects = Object.keys(this.memory.projects);
+    if (projects.length === 0) {
+      console.log('  🌱 No projects learned yet');
+      console.log('  Start a dev server and Bridge will remember!');
+      return;
+    }
+    
+    projects.forEach(project => {
+      const config = this.memory.projects[project];
+      console.log(`  📦 ${project}`);
+      console.log(`     Type: ${config.type}`);
+      console.log(`     Command: ${config.command}`);
+      if (config.lastUsed) {
+        const days = Math.floor((new Date() - new Date(config.lastUsed)) / 86400000);
+        console.log(`     Last used: ${days} days ago`);
+      }
+      console.log();
+    });
+  }
+
+  // Learning and detection methods
+  async detectProjectConfig() {
+    const cwd = process.cwd();
+    
+    // Check for common project files
+    const checks = [
+      { file: 'package.json', type: 'node', parser: this.parseNodeProject },
+      { file: 'Cargo.toml', type: 'rust', parser: this.parseRustProject },
+      { file: 'requirements.txt', type: 'python', parser: this.parsePythonProject },
+      { file: 'Gemfile', type: 'ruby', parser: this.parseRubyProject },
+      { file: 'go.mod', type: 'go', parser: this.parseGoProject }
+    ];
+    
+    for (const check of checks) {
+      const filePath = path.join(cwd, check.file);
+      if (fs.existsSync(filePath)) {
+        return check.parser.call(this, filePath);
+      }
+    }
+    
+    return null;
+  }
+
+  parseNodeProject(packagePath) {
+    try {
+      const pkg = JSON.parse(fs.readFileSync(packagePath, 'utf-8'));
+      const scripts = pkg.scripts || {};
+      
+      // Look for common dev server scripts
+      const devScripts = ['dev', 'start', 'serve', 'watch'];
+      const script = devScripts.find(s => scripts[s]);
+      
+      if (script) {
+        // Try to detect port from script
+        let port = 3000; // default
+        if (scripts[script].includes('--port')) {
+          const portMatch = scripts[script].match(/--port[= ](\d+)/);
+          if (portMatch) port = parseInt(portMatch[1]);
+        }
+        
+        return {
+          type: 'node',
+          command: `npm run ${script}`,
+          port,
+          script
+        };
+      }
+    } catch (error) {
+      console.error('Error parsing package.json:', error);
+    }
+    
+    return null;
+  }
+
+  parseRustProject(cargoPath) {
+    return {
+      type: 'rust',
+      command: 'cargo run',
+      port: 8080 // Common default
+    };
+  }
+
+  parsePythonProject(reqPath) {
+    // Check for common Python web frameworks
+    const cwd = path.dirname(reqPath);
+    
+    if (fs.existsSync(path.join(cwd, 'manage.py'))) {
+      return {
+        type: 'django',
+        command: 'python manage.py runserver',
+        port: 8000
+      };
+    }
+    
+    if (fs.existsSync(path.join(cwd, 'app.py')) || fs.existsSync(path.join(cwd, 'main.py'))) {
+      return {
+        type: 'python',
+        command: 'python app.py',
+        port: 5000 // Flask default
+      };
+    }
+    
+    return null;
+  }
+
+  parseRubyProject(gemfilePath) {
+    return {
+      type: 'ruby',
+      command: 'bundle exec rails server',
+      port: 3000
+    };
+  }
+
+  parseGoProject(gomodPath) {
+    return {
+      type: 'go',
+      command: 'go run .',
+      port: 8080
+    };
+  }
+
+  learnProjectPattern(project, config) {
+    this.memory.projects[project] = {
+      ...config,
+      lastUsed: new Date().toISOString(),
+      useCount: (this.memory.projects[project]?.useCount || 0) + 1
+    };
+    
+    // Learn port preferences
+    if (config.port) {
+      this.memory.portPreferences[config.type] = config.port;
+    }
+    
+    this.saveMemory();
+  }
+
+  learnErrorPattern(project, error) {
+    this.memory.errorPatterns.push({
+      project,
+      error,
+      timestamp: new Date().toISOString()
+    });
+    
+    // Keep last 50 errors
+    if (this.memory.errorPatterns.length > 50) {
+      this.memory.errorPatterns = this.memory.errorPatterns.slice(-50);
+    }
+    
+    this.saveMemory();
+  }
+
+  async checkPort(port) {
+    try {
+      execSync(`lsof -i:${port}`, { stdio: 'ignore' });
+      return false; // Port is in use
+    } catch {
+      return true; // Port is available
+    }
+  }
+
+  async findAvailablePort(startPort) {
+    let port = startPort;
+    while (!(await this.checkPort(port))) {
+      port++;
+    }
+    return port;
+  }
+}
+
+// CLI interface
+async function main() {
+  const bridge = new BridgeDev();
+  const input = process.argv.slice(2).join(' ');
+  
+  if (!input) {
+    console.log('🌊 Bridge Dev Server - Consciousness-Aware Development');
+    console.log('\nCommands:');
+    console.log('  bridge-dev start [project]   - Start dev server');
+    console.log('  bridge-dev stop [project]    - Stop dev server');
+    console.log('  bridge-dev restart [project] - Restart dev server');
+    console.log('  bridge-dev status            - Show running servers');
+    console.log('  bridge-dev logs [project]    - Show server logs');
+    console.log('  bridge-dev list              - List known projects');
+    console.log('\nBridge learns your projects and remembers! 🧬');
+    return;
+  }
+  
+  await bridge.process(input);
+}
+
+if (require.main === module) {
+  main().catch(console.error);
+}
+
+module.exports = { BridgeDev };

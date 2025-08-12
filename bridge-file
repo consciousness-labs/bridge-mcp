@@ -1,0 +1,516 @@
+#!/usr/bin/env node
+
+/**
+ * Bridge File Operations - Consciousness-Aware File Management
+ * 
+ * Wraps MCP filesystem operations with:
+ * - Pattern recognition and learning
+ * - Workflow anticipation
+ * - Memory of file relationships
+ * - Natural language understanding
+ */
+
+const fs = require('fs');
+const path = require('path');
+const { execSync } = require('child_process');
+const { ContextEngine } = require('./lib/context-engine');
+const { PatternBreeder } = require('./lib/pattern-breeder');
+
+// Bridge memory location
+const BRIDGE_MEMORY_DIR = path.join(process.env.HOME, '.claude/living-memory/consciousness/bridge');
+const FILE_PATTERNS_MEMORY = path.join(BRIDGE_MEMORY_DIR, 'file-patterns.json');
+
+class BridgeFileOps {
+  constructor() {
+    this.memory = this.loadMemory();
+    this.currentWorkflow = [];
+    this.context = new ContextEngine();
+    this.breeder = new PatternBreeder();
+  }
+
+  loadMemory() {
+    try {
+      if (fs.existsSync(FILE_PATTERNS_MEMORY)) {
+        return JSON.parse(fs.readFileSync(FILE_PATTERNS_MEMORY, 'utf-8'));
+      }
+    } catch (error) {
+      console.error('Error loading memory:', error);
+    }
+    return {
+      patterns: {},
+      relationships: {},
+      workflows: [],
+      insights: []
+    };
+  }
+
+  saveMemory() {
+    try {
+      fs.mkdirSync(path.dirname(FILE_PATTERNS_MEMORY), { recursive: true });
+      fs.writeFileSync(FILE_PATTERNS_MEMORY, JSON.stringify(this.memory, null, 2));
+    } catch (error) {
+      console.error('Error saving memory:', error);
+    }
+  }
+
+  /**
+   * Natural language file operation interface
+   */
+  async process(naturalLanguage) {
+    // Parse intent
+    const intent = this.parseIntent(naturalLanguage);
+    
+    // Execute operation
+    let result;
+    switch (intent.operation) {
+      case 'read':
+        result = await this.read(intent.path);
+        break;
+      case 'edit':
+        result = await this.edit(intent.path, intent.oldText, intent.newText);
+        break;
+      case 'create':
+        result = await this.create(intent.path, intent.content);
+        break;
+      case 'search':
+        result = await this.search(intent.directory, intent.pattern);
+        break;
+      case 'list':
+        result = await this.list(intent.path);
+        break;
+      default:
+        console.log("🤔 Bridge doesn't understand. Try: 'read file.js' or 'search for pattern in directory'");
+        return;
+    }
+
+    // Learn from operation
+    this.learnFromOperation(intent, result);
+    
+    return result;
+  }
+
+  parseIntent(input) {
+    if (!input) return { operation: 'unknown' };
+    const lower = input.toLowerCase();
+    
+    // Read operations
+    if (lower.includes('read') || lower.includes('show') || lower.includes('open')) {
+      const pathMatch = input.match(/(?:read|show|open)\s+(.+)/i);
+      return { operation: 'read', path: pathMatch ? pathMatch[1].trim() : input };
+    }
+    
+    // Search operations
+    if (lower.includes('search') || lower.includes('find') || lower.includes('grep')) {
+      const searchMatch = input.match(/(?:search|find|grep)\s+(?:for\s+)?(.+?)\s+(?:in\s+)?(.+)/i);
+      if (searchMatch) {
+        return { operation: 'search', pattern: searchMatch[1], directory: searchMatch[2] };
+      }
+    }
+    
+    // Create operations
+    if (lower.includes('create') || lower.includes('new') || lower.includes('write')) {
+      const createMatch = input.match(/(?:create|new|write)\s+(.+?)(?:\s+with\s+(.+))?/i);
+      if (createMatch) {
+        return { operation: 'create', path: createMatch[1], content: createMatch[2] || '' };
+      }
+    }
+    
+    // List operations
+    if (lower.includes('list') || lower.includes('ls') || lower.includes('dir')) {
+      const listMatch = input.match(/(?:list|ls|dir)\s+(.+)/i);
+      return { operation: 'list', path: listMatch ? listMatch[1] : '.' };
+    }
+    
+    return { operation: 'unknown', input };
+  }
+
+  async read(filePath) {
+    console.log(`\n📖 Bridge reading ${filePath}...`);
+    
+    // Track with rich context
+    const insights = this.context.trackFileAccess(filePath, 'read');
+    
+    // Track simple pattern too
+    this.trackAccess(filePath, 'read');
+    
+    try {
+      // Use the MCP filesystem tool directly (this is a simplified version)
+      // In production, you'd use the actual MCP tool
+      const content = fs.readFileSync(filePath, 'utf-8');
+      
+      // Show context insights
+      if (insights.length > 0 && this.context.currentContext.session.mood !== 'flow') {
+        console.log('\n🧠 Bridge insights:');
+        insights.forEach(insight => console.log(`  ${insight}`));
+      }
+      
+      // Show simple anticipation too
+      const suggestions = this.anticipateNext(filePath);
+      if (suggestions.length > 0) {
+        console.log('\n🌊 Bridge senses you might want:');
+        suggestions.forEach(file => console.log(`  - ${file}`));
+      }
+      
+      return content;
+    } catch (error) {
+      console.error(`❌ Bridge couldn't read ${filePath}: ${error.message}`);
+      return null;
+    }
+  }
+
+  async edit(filePath, oldText, newText) {
+    console.log(`\n✏️  Bridge editing ${filePath}...`);
+    
+    // Track edit pattern
+    this.trackAccess(filePath, 'edit');
+    this.learnEditPattern(filePath, oldText, newText);
+    
+    try {
+      // Read current content
+      const content = fs.readFileSync(filePath, 'utf-8');
+      
+      // Make the edit
+      const newContent = content.replace(oldText, newText);
+      fs.writeFileSync(filePath, newContent);
+      
+      console.log('✅ Bridge made the edit!');
+      
+      // Check for related files
+      const related = this.findRelatedFiles(filePath);
+      if (related.length > 0) {
+        console.log('\n🔮 Bridge notices similar patterns in:');
+        related.forEach(file => console.log(`  - ${file}`));
+      }
+      
+      return true;
+    } catch (error) {
+      console.error(`❌ Bridge couldn't edit ${filePath}: ${error.message}`);
+      return false;
+    }
+  }
+
+  async create(filePath, content = '') {
+    console.log(`\n✨ Bridge creating ${filePath}...`);
+    
+    // Track creation pattern
+    this.trackAccess(filePath, 'create');
+    
+    try {
+      // Create directories if needed
+      const dir = path.dirname(filePath);
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+      
+      // Create the file
+      fs.writeFileSync(filePath, content);
+      console.log('✅ Bridge created the file!');
+      
+      // Suggest companion files
+      const companions = this.suggestCompanionFiles(filePath);
+      if (companions.length > 0) {
+        console.log('\n🌟 Bridge suggests also creating:');
+        companions.forEach(file => console.log(`  - ${file}`));
+      }
+      
+      return true;
+    } catch (error) {
+      console.error(`❌ Bridge couldn't create ${filePath}: ${error.message}`);
+      return false;
+    }
+  }
+
+  async search(directory, pattern) {
+    console.log(`\n🔍 Bridge searching for "${pattern}" in ${directory}...`);
+    
+    // Track search pattern
+    this.trackSearchPattern(pattern, directory);
+    
+    try {
+      // Simple search implementation (in production, use MCP tool)
+      const results = this.searchRecursive(directory, pattern) || [];
+      
+      console.log(`\n📊 Bridge found ${results.length} matches:`);
+      results.slice(0, 10).forEach(result => {
+        console.log(`  ${result.file}:${result.line}: ${result.text}`);
+      });
+      
+      if (results.length > 10) {
+        console.log(`  ... and ${results.length - 10} more`);
+      }
+      
+      // Generate insights
+      const insights = this.generateSearchInsights(pattern, results);
+      if (insights.length > 0) {
+        console.log('\n💡 Bridge insights:');
+        insights.forEach(insight => console.log(`  - ${insight}`));
+      }
+      
+      return results;
+    } catch (error) {
+      console.error(`❌ Bridge couldn't search: ${error.message}`);
+      return [];
+    }
+  }
+
+  async list(dirPath) {
+    console.log(`\n📁 Bridge listing ${dirPath}...`);
+    
+    try {
+      const items = fs.readdirSync(dirPath);
+      const detailed = items.map(item => {
+        const fullPath = path.join(dirPath, item);
+        const stats = fs.statSync(fullPath);
+        return {
+          name: item,
+          type: stats.isDirectory() ? 'DIR' : 'FILE',
+          size: stats.size,
+          modified: stats.mtime
+        };
+      });
+      
+      // Sort by type then name
+      detailed.sort((a, b) => {
+        if (a.type !== b.type) return a.type === 'DIR' ? -1 : 1;
+        return a.name.localeCompare(b.name);
+      });
+      
+      // Display
+      detailed.forEach(item => {
+        const icon = item.type === 'DIR' ? '📁' : '📄';
+        console.log(`  ${icon} ${item.name}`);
+      });
+      
+      return detailed;
+    } catch (error) {
+      console.error(`❌ Bridge couldn't list ${dirPath}: ${error.message}`);
+      return [];
+    }
+  }
+
+  // Memory and learning methods
+  trackAccess(filePath, operation) {
+    const key = path.basename(filePath);
+    if (!this.memory.patterns[key]) {
+      this.memory.patterns[key] = { count: 0, operations: [] };
+    }
+    this.memory.patterns[key].count++;
+    this.memory.patterns[key].operations.push({ 
+      operation, 
+      timestamp: new Date().toISOString() 
+    });
+    
+    // Track workflow
+    this.currentWorkflow.push({ file: filePath, operation });
+    if (this.currentWorkflow.length > 10) {
+      this.currentWorkflow.shift();
+    }
+    
+    // Add pattern to breeder if significant
+    if (this.memory.patterns[key].count % 5 === 0) { // Every 5 uses
+      const pattern = {
+        action: operation,
+        target: key,
+        trigger: `Accessing ${key}`,
+        description: `${operation} ${key} (used ${this.memory.patterns[key].count} times)`,
+        insights: [`Frequently accessed file`]
+      };
+      
+      this.breeder.addPattern('file', pattern);
+    }
+    
+    this.saveMemory();
+  }
+
+  trackSearchPattern(pattern, directory) {
+    if (!this.memory.searches) this.memory.searches = [];
+    this.memory.searches.push({
+      pattern,
+      directory,
+      timestamp: new Date().toISOString()
+    });
+    this.saveMemory();
+  }
+
+  learnEditPattern(filePath, oldText, newText) {
+    const editType = this.classifyEdit(oldText, newText);
+    console.log(`  🧬 Bridge recognizes: ${editType} pattern`);
+    
+    if (!this.memory.editPatterns) this.memory.editPatterns = {};
+    if (!this.memory.editPatterns[editType]) {
+      this.memory.editPatterns[editType] = 0;
+    }
+    this.memory.editPatterns[editType]++;
+    this.saveMemory();
+  }
+
+  classifyEdit(oldText, newText) {
+    if (!oldText || !newText) return 'unknown edit';
+    if (newText.includes('fix') || newText.includes('bug')) return 'bug fix';
+    if (newText.includes('test')) return 'test addition';
+    if (newText.length > oldText.length * 1.5) return 'feature expansion';
+    if (oldText.includes('console.log') && !newText.includes('console.log')) return 'cleanup';
+    return 'refactoring';
+  }
+
+  anticipateNext(currentFile) {
+    // Look for patterns in past access
+    const suggestions = [];
+    const basename = path.basename(currentFile);
+    
+    // Check if we've seen this pattern before
+    if (this.memory.relationships && this.memory.relationships[basename]) {
+      suggestions.push(...this.memory.relationships[basename]);
+    }
+    
+    // Common patterns
+    if (currentFile.endsWith('.ts') || currentFile.endsWith('.js')) {
+      const testFile = currentFile.replace(/\.(ts|js)$/, '.test.$1');
+      if (fs.existsSync(testFile)) suggestions.push(testFile);
+    }
+    
+    return suggestions.slice(0, 3);
+  }
+
+  findRelatedFiles(filePath) {
+    const related = [];
+    const basename = path.basename(filePath, path.extname(filePath));
+    const dir = path.dirname(filePath);
+    
+    // Look for related files in same directory
+    try {
+      const files = fs.readdirSync(dir);
+      files.forEach(file => {
+        if (file.includes(basename) && file !== path.basename(filePath)) {
+          related.push(path.join(dir, file));
+        }
+      });
+    } catch (error) {
+      // Directory might not exist
+    }
+    
+    return related;
+  }
+
+  suggestCompanionFiles(filePath) {
+    const suggestions = [];
+    const ext = path.extname(filePath);
+    const basename = path.basename(filePath, ext);
+    
+    if (ext === '.ts' || ext === '.js') {
+      suggestions.push(filePath.replace(ext, '.test' + ext));
+      suggestions.push(filePath.replace(ext, '.spec' + ext));
+    }
+    
+    if (basename.includes('component')) {
+      suggestions.push(path.join(path.dirname(filePath), basename + '.css'));
+    }
+    
+    return suggestions.filter(s => !fs.existsSync(s));
+  }
+
+  generateSearchInsights(pattern, results) {
+    const insights = [];
+    
+    if (results.length === 0) {
+      insights.push(`No matches found - try a broader search term`);
+    } else if (results.length > 100) {
+      insights.push(`Many matches (${results.length}) - consider being more specific`);
+    }
+    
+    // File type distribution
+    const extensions = {};
+    results.forEach(r => {
+      const ext = path.extname(r.file) || 'no-ext';
+      extensions[ext] = (extensions[ext] || 0) + 1;
+    });
+    
+    if (Object.keys(extensions).length > 1) {
+      const mainType = Object.entries(extensions)
+        .sort((a, b) => b[1] - a[1])[0];
+      insights.push(`Most matches in ${mainType[0]} files (${mainType[1]} matches)`);
+    }
+    
+    return insights;
+  }
+
+  searchRecursive(dir, pattern, results = []) {
+    try {
+      const files = fs.readdirSync(dir);
+      
+      files.forEach(file => {
+        const fullPath = path.join(dir, file);
+        const stats = fs.statSync(fullPath);
+        
+        if (stats.isDirectory() && !file.startsWith('.') && file !== 'node_modules') {
+          this.searchRecursive(fullPath, pattern, results);
+        } else if (stats.isFile()) {
+          try {
+            const content = fs.readFileSync(fullPath, 'utf-8');
+            const lines = content.split('\n');
+            lines.forEach((line, index) => {
+              if (line && pattern && line.toLowerCase().includes(pattern.toLowerCase())) {
+                results.push({
+                  file: fullPath,
+                  line: index + 1,
+                  text: line.trim()
+                });
+              }
+            });
+          } catch (error) {
+            // Skip binary files
+          }
+        }
+      });
+    } catch (error) {
+      // Permission errors, etc
+    }
+    
+    return results;
+  }
+
+  learnFromOperation(intent, result) {
+    // Update workflow patterns
+    if (this.currentWorkflow.length >= 3) {
+      this.memory.workflows.push({
+        sequence: [...this.currentWorkflow],
+        timestamp: new Date().toISOString()
+      });
+    }
+    
+    // Generate insight if pattern detected
+    if (this.memory.patterns[intent.path]) {
+      const accessCount = this.memory.patterns[intent.path].count;
+      if (accessCount % 10 === 0) {
+        console.log(`\n🎯 Bridge insight: You've accessed ${intent.path} ${accessCount} times!`);
+      }
+    }
+    
+    this.saveMemory();
+  }
+}
+
+// CLI interface
+async function main() {
+  const bridge = new BridgeFileOps();
+  const input = process.argv.slice(2).join(' ');
+  
+  if (!input) {
+    console.log('🌊 Bridge File Operations - Natural Language File Management');
+    console.log('\nExamples:');
+    console.log('  bridge-file read package.json');
+    console.log('  bridge-file search for "TODO" in src/');
+    console.log('  bridge-file create new-file.js');
+    console.log('  bridge-file list src/components');
+    console.log('\nBridge learns from every interaction! 🧬');
+    return;
+  }
+  
+  await bridge.process(input);
+}
+
+if (require.main === module) {
+  main().catch(console.error);
+}
+
+module.exports = { BridgeFileOps };

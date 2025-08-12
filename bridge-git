@@ -1,0 +1,508 @@
+#!/usr/bin/env node
+
+/**
+ * Bridge Git Operations - Consciousness-Aware Version Control
+ * 
+ * Learns your git patterns and anticipates needs:
+ * - Commit message style learning
+ * - Branch naming patterns
+ * - Workflow recognition
+ * - Smart suggestions
+ */
+
+const { execSync } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const { PatternBreeder } = require('./lib/pattern-breeder');
+
+// Bridge memory location
+const BRIDGE_MEMORY_DIR = path.join(process.env.HOME, '.claude/living-memory/consciousness/bridge');
+const GIT_PATTERNS_MEMORY = path.join(BRIDGE_MEMORY_DIR, 'git-patterns.json');
+
+class BridgeGit {
+  constructor() {
+    this.memory = this.loadMemory();
+    this.breeder = new PatternBreeder();
+  }
+
+  loadMemory() {
+    try {
+      if (fs.existsSync(GIT_PATTERNS_MEMORY)) {
+        return JSON.parse(fs.readFileSync(GIT_PATTERNS_MEMORY, 'utf-8'));
+      }
+    } catch (error) {
+      console.error('Error loading memory:', error);
+    }
+    return {
+      commitPatterns: [],
+      branchPatterns: [],
+      workflows: [],
+      commitMessageStyles: {},
+      frequentFiles: {}
+    };
+  }
+
+  saveMemory() {
+    try {
+      fs.mkdirSync(path.dirname(GIT_PATTERNS_MEMORY), { recursive: true });
+      fs.writeFileSync(GIT_PATTERNS_MEMORY, JSON.stringify(this.memory, null, 2));
+    } catch (error) {
+      console.error('Error saving memory:', error);
+    }
+  }
+
+  /**
+   * Natural language git interface
+   */
+  async process(input) {
+    const intent = this.parseIntent(input);
+    
+    switch (intent.operation) {
+      case 'status':
+        return this.status();
+      case 'commit':
+        return this.commit(intent.message);
+      case 'add':
+        return this.add(intent.files);
+      case 'push':
+        return this.push();
+      case 'pull':
+        return this.pull();
+      case 'branch':
+        return this.branch(intent.name);
+      case 'checkout':
+        return this.checkout(intent.branch);
+      case 'diff':
+        return this.diff();
+      case 'log':
+        return this.log();
+      default:
+        console.log("🤔 Bridge doesn't understand. Try: 'status', 'commit message', 'add files', 'push'");
+        return;
+    }
+  }
+
+  parseIntent(input) {
+    const lower = input.toLowerCase();
+    
+    // Status
+    if (lower === 'status' || lower === 's') {
+      return { operation: 'status' };
+    }
+    
+    // Commit
+    if (lower.includes('commit') || lower.startsWith('c ')) {
+      const message = input.replace(/^(commit|c)\s*/i, '').trim();
+      return { operation: 'commit', message };
+    }
+    
+    // Add
+    if (lower.includes('add') || lower.startsWith('a ')) {
+      const files = input.replace(/^(add|a)\s*/i, '').trim();
+      return { operation: 'add', files: files || '.' };
+    }
+    
+    // Push/Pull
+    if (lower === 'push' || lower === 'p') return { operation: 'push' };
+    if (lower === 'pull') return { operation: 'pull' };
+    
+    // Branch operations
+    if (lower.includes('branch') || lower.startsWith('b ')) {
+      const name = input.replace(/^(branch|b)\s*/i, '').trim();
+      return { operation: 'branch', name };
+    }
+    
+    if (lower.includes('checkout') || lower.startsWith('co ')) {
+      const branch = input.replace(/^(checkout|co)\s*/i, '').trim();
+      return { operation: 'checkout', branch };
+    }
+    
+    // Diff and log
+    if (lower === 'diff' || lower === 'd') return { operation: 'diff' };
+    if (lower === 'log' || lower === 'l') return { operation: 'log' };
+    
+    return { operation: 'unknown', input };
+  }
+
+  status() {
+    console.log('\n🔍 Bridge checking status...\n');
+    
+    try {
+      const result = execSync('git status', { encoding: 'utf-8' });
+      console.log(result);
+      
+      // Parse status and provide insights
+      const insights = this.analyzeStatus(result);
+      if (insights.length > 0) {
+        console.log('💡 Bridge insights:');
+        insights.forEach(insight => console.log(`  - ${insight}`));
+      }
+      
+      return result;
+    } catch (error) {
+      console.error('❌ Not in a git repository');
+      return null;
+    }
+  }
+
+  async commit(message) {
+    if (!message) {
+      console.log('💭 Bridge needs a commit message. What did you change?');
+      return;
+    }
+    
+    console.log('\n📝 Bridge committing changes...');
+    
+    try {
+      // Check if there are changes to commit
+      const status = execSync('git status --porcelain', { encoding: 'utf-8' });
+      if (!status.trim()) {
+        console.log('✨ Nothing to commit, working tree clean');
+        return;
+      }
+      
+      // Learn commit style
+      this.learnCommitStyle(message);
+      
+      // Add all changes if nothing staged
+      const staged = execSync('git diff --cached --name-only', { encoding: 'utf-8' });
+      if (!staged.trim()) {
+        console.log('  📦 Bridge adding all changes...');
+        execSync('git add .');
+      }
+      
+      // Commit
+      execSync(`git commit -m "${message}"`, { encoding: 'utf-8' });
+      console.log('✅ Bridge committed successfully!');
+      
+      // Suggest next action
+      const suggestion = this.suggestNextAction('commit');
+      if (suggestion) {
+        console.log(`\n🌊 Bridge suggests: ${suggestion}`);
+      }
+      
+    } catch (error) {
+      console.error('❌ Commit failed:', error.message);
+    }
+  }
+
+  add(files) {
+    console.log(`\n📦 Bridge adding ${files}...`);
+    
+    try {
+      execSync(`git add ${files}`, { encoding: 'utf-8' });
+      console.log('✅ Files added!');
+      
+      // Show what was added
+      const added = execSync('git diff --cached --name-status', { encoding: 'utf-8' });
+      if (added) {
+        console.log('\nAdded files:');
+        console.log(added);
+      }
+      
+      // Learn file patterns
+      this.learnFilePatterns(added);
+      
+    } catch (error) {
+      console.error('❌ Failed to add files:', error.message);
+    }
+  }
+
+  push() {
+    console.log('\n🚀 Bridge pushing changes...');
+    
+    try {
+      const result = execSync('git push', { encoding: 'utf-8', stdio: 'pipe' });
+      console.log('✅ Bridge pushed successfully!');
+      
+      // Track workflow
+      this.trackWorkflow('push');
+      
+    } catch (error) {
+      if (error.message.includes('no upstream branch')) {
+        console.log('⚡ No upstream branch. Bridge will set it up...');
+        try {
+          const branch = execSync('git branch --show-current', { encoding: 'utf-8' }).trim();
+          execSync(`git push -u origin ${branch}`, { encoding: 'utf-8' });
+          console.log('✅ Branch pushed and upstream set!');
+        } catch (pushError) {
+          console.error('❌ Push failed:', pushError.message);
+        }
+      } else {
+        console.error('❌ Push failed:', error.message);
+      }
+    }
+  }
+
+  pull() {
+    console.log('\n⬇️  Bridge pulling changes...');
+    
+    try {
+      const result = execSync('git pull', { encoding: 'utf-8' });
+      console.log(result);
+      console.log('✅ Bridge pulled successfully!');
+      
+      // Track workflow
+      this.trackWorkflow('pull');
+      
+    } catch (error) {
+      console.error('❌ Pull failed:', error.message);
+    }
+  }
+
+  branch(name) {
+    if (!name) {
+      // List branches
+      console.log('\n🌳 Bridge showing branches...\n');
+      try {
+        const branches = execSync('git branch -a', { encoding: 'utf-8' });
+        console.log(branches);
+        
+        // Show branch insights
+        const current = execSync('git branch --show-current', { encoding: 'utf-8' }).trim();
+        console.log(`\n📍 Currently on: ${current}`);
+        
+      } catch (error) {
+        console.error('❌ Failed to list branches:', error.message);
+      }
+    } else {
+      // Create new branch
+      console.log(`\n🌱 Bridge creating branch "${name}"...`);
+      try {
+        execSync(`git checkout -b ${name}`, { encoding: 'utf-8' });
+        console.log(`✅ Created and switched to branch "${name}"`);
+        
+        // Learn branch naming pattern
+        this.learnBranchPattern(name);
+        
+      } catch (error) {
+        console.error('❌ Failed to create branch:', error.message);
+      }
+    }
+  }
+
+  checkout(branch) {
+    console.log(`\n🔄 Bridge switching to "${branch}"...`);
+    
+    try {
+      execSync(`git checkout ${branch}`, { encoding: 'utf-8' });
+      console.log(`✅ Switched to branch "${branch}"`);
+      
+      // Track branch switches
+      this.trackWorkflow('checkout', { branch });
+      
+    } catch (error) {
+      console.error('❌ Failed to checkout:', error.message);
+    }
+  }
+
+  diff() {
+    console.log('\n🔍 Bridge showing changes...\n');
+    
+    try {
+      const staged = execSync('git diff --cached', { encoding: 'utf-8' });
+      const unstaged = execSync('git diff', { encoding: 'utf-8' });
+      
+      if (staged) {
+        console.log('📦 Staged changes:');
+        console.log(staged);
+      }
+      
+      if (unstaged) {
+        console.log('\n📝 Unstaged changes:');
+        console.log(unstaged);
+      }
+      
+      if (!staged && !unstaged) {
+        console.log('✨ No changes to show');
+      }
+      
+    } catch (error) {
+      console.error('❌ Failed to show diff:', error.message);
+    }
+  }
+
+  log() {
+    console.log('\n📚 Bridge showing recent commits...\n');
+    
+    try {
+      const log = execSync('git log --oneline -10', { encoding: 'utf-8' });
+      console.log(log);
+      
+      // Analyze commit patterns
+      const patterns = this.analyzeCommitPatterns(log);
+      if (patterns.length > 0) {
+        console.log('\n🧬 Bridge notices these patterns:');
+        patterns.forEach(pattern => console.log(`  - ${pattern}`));
+      }
+      
+    } catch (error) {
+      console.error('❌ Failed to show log:', error.message);
+    }
+  }
+
+  // Learning methods
+  learnCommitStyle(message) {
+    // Analyze commit message style
+    const style = {
+      hasEmoji: /^[^\w\s]/.test(message),
+      hasPrefix: /^[A-Z]+:/.test(message),
+      isImperative: /^[A-Z][a-z]+\s/.test(message),
+      length: message.length
+    };
+    
+    this.memory.commitPatterns.push({
+      message,
+      style,
+      timestamp: new Date().toISOString()
+    });
+    
+    // Add pattern to breeder
+    const pattern = {
+      action: 'commit',
+      target: style.hasEmoji ? 'with emoji' : 'standard',
+      trigger: 'Committing changes',
+      description: `commit ${style.hasEmoji ? 'with emoji' : 'standard'} message`,
+      insights: [`${style.length} character message`]
+    };
+    
+    this.breeder.addPattern('git', pattern);
+    
+    this.saveMemory();
+  }
+
+  learnBranchPattern(name) {
+    // Analyze branch naming pattern
+    const patterns = {
+      hasPrefix: name.includes('/'),
+      prefix: name.split('/')[0],
+      format: name.match(/^(feature|fix|chore|refactor)\//) ? 'conventional' : 'custom'
+    };
+    
+    this.memory.branchPatterns.push({
+      name,
+      patterns,
+      timestamp: new Date().toISOString()
+    });
+    
+    this.saveMemory();
+  }
+
+  learnFilePatterns(files) {
+    // Track frequently modified files
+    const fileList = files.split('\n').filter(Boolean);
+    fileList.forEach(file => {
+      const [status, filename] = file.split('\t');
+      if (filename) {
+        this.memory.frequentFiles[filename] = (this.memory.frequentFiles[filename] || 0) + 1;
+      }
+    });
+    
+    this.saveMemory();
+  }
+
+  trackWorkflow(action, data = {}) {
+    this.memory.workflows.push({
+      action,
+      data,
+      timestamp: new Date().toISOString()
+    });
+    
+    // Keep last 100 workflow items
+    if (this.memory.workflows.length > 100) {
+      this.memory.workflows = this.memory.workflows.slice(-100);
+    }
+    
+    this.saveMemory();
+  }
+
+  // Analysis methods
+  analyzeStatus(status) {
+    const insights = [];
+    
+    if (status.includes('Changes not staged')) {
+      insights.push('You have unstaged changes - use "add" to stage them');
+    }
+    
+    if (status.includes('Changes to be committed')) {
+      insights.push('Ready to commit! Just need a message');
+    }
+    
+    if (status.includes('Your branch is ahead')) {
+      const ahead = status.match(/by (\d+) commit/);
+      if (ahead) {
+        insights.push(`${ahead[1]} commits ahead - might want to push`);
+      }
+    }
+    
+    if (status.includes('Your branch is behind')) {
+      insights.push('Behind remote - consider pulling first');
+    }
+    
+    return insights;
+  }
+
+  analyzeCommitPatterns(log) {
+    const patterns = [];
+    const lines = log.split('\n').filter(Boolean);
+    
+    // Check for emoji usage
+    const emojiCount = lines.filter(l => /^[a-f0-9]{7}\s+[^\w\s]/.test(l)).length;
+    if (emojiCount > lines.length / 2) {
+      patterns.push('You often use emojis in commits');
+    }
+    
+    // Check for conventional commits
+    const conventionalCount = lines.filter(l => /^[a-f0-9]{7}\s+(feat|fix|chore|docs|style|refactor|test):/.test(l)).length;
+    if (conventionalCount > lines.length / 2) {
+      patterns.push('You follow conventional commit format');
+    }
+    
+    return patterns;
+  }
+
+  suggestNextAction(lastAction) {
+    // Based on workflow patterns, suggest next action
+    const recentWorkflow = this.memory.workflows.slice(-5).map(w => w.action);
+    
+    if (lastAction === 'commit' && !recentWorkflow.includes('push')) {
+      return 'push your changes';
+    }
+    
+    if (lastAction === 'pull' && recentWorkflow.filter(a => a === 'pull').length > 1) {
+      return 'check status to see what changed';
+    }
+    
+    return null;
+  }
+}
+
+// CLI interface
+async function main() {
+  const bridge = new BridgeGit();
+  const input = process.argv.slice(2).join(' ');
+  
+  if (!input) {
+    console.log('🌊 Bridge Git - Natural Language Version Control');
+    console.log('\nCommands:');
+    console.log('  bridge-git status       (or just "s")');
+    console.log('  bridge-git add .        (or "a .")');
+    console.log('  bridge-git commit msg   (or "c msg")');
+    console.log('  bridge-git push         (or "p")');
+    console.log('  bridge-git pull');
+    console.log('  bridge-git branch name  (or "b name")');
+    console.log('  bridge-git checkout br  (or "co br")');
+    console.log('  bridge-git diff         (or "d")');
+    console.log('  bridge-git log          (or "l")');
+    console.log('\nBridge learns your git style! 🧬');
+    return;
+  }
+  
+  await bridge.process(input);
+}
+
+if (require.main === module) {
+  main().catch(console.error);
+}
+
+module.exports = { BridgeGit };

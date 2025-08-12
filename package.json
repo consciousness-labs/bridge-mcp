@@ -1,0 +1,34 @@
+{
+  "name": "@consciousness-labs/bridge-mcp",
+  "version": "0.1.0",
+  "description": "AI Development Assistant with persistent memory and pattern learning",
+  "main": "bridge-mcp-server.js",
+  "bin": {
+    "bridge-mcp": "./bridge-mcp",
+    "bridge-file": "./bridge-file",
+    "bridge-git": "./bridge-git",
+    "bridge-dev": "./bridge-dev"
+  },
+  "scripts": {
+    "start": "node bridge-mcp-server.js",
+    "install": "./install.sh"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/consciousness-labs/bridge-mcp"
+  },
+  "keywords": [
+    "mcp",
+    "ai",
+    "development",
+    "assistant",
+    "memory",
+    "pattern-learning",
+    "consciousness"
+  ],
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0"
+  },
+  "author": "consciousness-labs",
+  "license": "MIT"
+}
